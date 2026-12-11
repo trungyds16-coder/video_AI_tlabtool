@@ -1,4 +1,4 @@
-name: TLabtool Cinema Factory v13.0 (Git-First EN + VI + Shorts)
+name: TLabtool Cinema Factory v13.0 (Git-First EN + VI + Shorts Pro v14)
 
 permissions:
   contents: read
@@ -16,13 +16,14 @@ on:
       episode_dir:
         description: 'Tên tập, đường dẫn lồng (Season_III/Tap_23...), TenTap::ID hoặc DRIVE_FOLDER_ID (nhiều tập cách dấu phẩy)'
         required: true
-        default: 'Tap_21_Thomas_Hunt_Morgan'
+        default: 'Tap_13_Bernoulli_Cinema_Pro_Test'
       render_mode:
-        description: 'Chế độ xuất (Mới: full_en_vi_shorts | Tập đã có EN: pack_vi_shorts_fast | Chỉ VN: full_vi_and_shorts_vi)'
+        description: 'Chế độ xuất (Shorts mới full màn hình 22-34s: shorts_pro_v14 | Mới: full_en_vi_shorts | Tập đã có EN: pack_vi_shorts_fast)'
         required: false
         type: choice
-        default: 'full_en_vi_shorts'
+        default: 'shorts_pro_v14'
         options:
+          - shorts_pro_v14
           - full_en_vi_shorts
           - pack_vi_shorts_fast
           - full_vi_and_shorts_vi
@@ -142,15 +143,15 @@ jobs:
       - name: Resolve & Pull Episode (v2 4-Part & Legacy Compatible)
         env:
           EP_SPEC: ${{ matrix.ep_spec }}
-          RENDER_MODE: ${{ github.event.inputs.render_mode || 'full_en_vi_shorts' }}
+          RENDER_MODE: ${{ github.event.inputs.render_mode || 'shorts_pro_v14' }}
         run: |
           python3 - << 'EOF'
           import os, re, shlex, subprocess, sys
           from pathlib import Path
 
           spec = os.environ["EP_SPEC"].strip().strip("/")
-          render_mode = os.environ.get("RENDER_MODE", "full_en_vi_shorts").strip()
-          is_fast_pack = render_mode in ("pack_vi_shorts_fast", "shorts_en_vi_fast")
+          render_mode = os.environ.get("RENDER_MODE", "shorts_pro_v14").strip()
+          is_fast_pack = render_mode in ("pack_vi_shorts_fast", "shorts_en_vi_fast", "shorts_pro_v14")
           folder_id = ""
           rel_path = spec
 
@@ -207,12 +208,20 @@ jobs:
 
           if is_fast_pack:
               filter_flags = [
-                  "--include", "output/**",
+                  "--include", "output/*.mp4",
+                  "--include", "output/chapters_*.txt",
+                  "--include", "output/Chapters_*.txt",
                   "--include", "episode.json",
                   "--include", "manifest.json",
                   "--include", "code/manifest.json",
+                  "--include", "shorts_plan.json",
+                  "--include", "code/shorts_plan.json",
+                  "--include", "glossary.txt",
+                  "--include", "code/glossary.txt",
                   "--include", "chapters_*.txt",
                   "--include", "Chapters_*.txt",
+                  "--exclude", "output/Shorts/**",
+                  "--exclude", "output/shorts_pro/**",
               ]
           else:
               filter_flags = [
@@ -257,10 +266,8 @@ jobs:
         run: |
           rm -rf work/shared_core/00_TLabtool_Cinema_Factory_v7
           mkdir -p work/shared_core/00_TLabtool_Cinema_Factory_v7
-          # Pin legacy shim filenames to THIS exact Git commit (NEVER pull .py scripts from Drive!)
           cp scripts/*.py work/shared_core/00_TLabtool_Cinema_Factory_v7/
           cp factory/assets/tlabtool_warm_obsidian_35mm.cube work/shared_core/00_TLabtool_Cinema_Factory_v7/
-          # Pull ONLY shared media assets + B-roll cooldown ledger from Share_Core
           rclone copy "gdrive:" work/shared_core/ \
             --drive-root-folder-id="${SHARE_CORE_FOLDER_ID}" \
             --include "BROLL_USAGE_LEDGER.json" \
@@ -329,7 +336,23 @@ jobs:
             python3 "$SCRIPT" --episode_dir "${LOCAL_EP_DIR}" --share_core_dir "work/shared_core" $FLAG
           fi
 
+      - name: Build High-Retention 9:16 Shorts Pro (v14.0)
+        if: github.event.inputs.render_mode == 'shorts_pro_v14'
+        env:
+          SHORTS_COUNT: ${{ github.event.inputs.shorts_count || '3' }}
+        run: |
+          BUILDER="scripts/shorts_pro_builder.py"
+          if [ ! -f "$BUILDER" ]; then BUILDER="shorts_pro_builder.py"; fi
+          python3 "$BUILDER" \
+            --episode_dir "${LOCAL_EP_DIR}" \
+            --langs "en,vi" \
+            --shorts_count "${SHORTS_COUNT}" \
+            --min_dur_s 22 \
+            --max_dur_s 34 \
+            --speed 1.08
+
       - name: Multi-Platform Packager (Full VI + Shorts EN/VI)
+        if: github.event.inputs.render_mode != 'shorts_pro_v14'
         env:
           DRAFT_MODE: ${{ github.event.inputs.draft_mode }}
           RENDER_MODE: ${{ github.event.inputs.render_mode || 'full_en_vi_shorts' }}
@@ -346,6 +369,7 @@ jobs:
             $FLAG
 
       - name: Generate 30-Frame Visual QC Contact Sheet (Fast-Seek)
+        if: github.event.inputs.render_mode != 'shorts_pro_v14'
         env:
           DRAFT_MODE: ${{ github.event.inputs.draft_mode }}
         run: |
@@ -427,6 +451,7 @@ jobs:
           EOF
 
       - name: Post-Render Automated Audit Gate (v13.0)
+        if: github.event.inputs.render_mode != 'shorts_pro_v14'
         id: post_audit
         env:
           DRAFT_MODE: ${{ github.event.inputs.draft_mode }}
@@ -502,7 +527,7 @@ jobs:
               if render_mode == "pack_vi_shorts_fast":
                   cmd.append("--legacy_fast_pack")
           if not is_fast and not is_marathon:
-              for m_path in (ep_dir / "episode.json", ep_dir / "manifest.json", ep_dir / "code" / "manifest.json"):
+              for m_path in (ep_dir / "episode.json", ep_dir / "manifest.json", ep_dir / "code/manifest.json"):
                   if m_path.is_file():
                       try:
                           m_cfg = json.loads(m_path.read_text(encoding="utf-8", errors="replace"))
@@ -518,12 +543,19 @@ jobs:
           EOF
 
       - name: Push rendered output/ back to Google Drive (0 MB Artifact)
+        env:
+          RENDER_MODE: ${{ github.event.inputs.render_mode || 'full_en_vi_shorts' }}
         run: |
           python3 - << 'EOF'
           import os, shlex, subprocess
           remote = os.environ["EP_RCLONE_REMOTE"]
-          local_out = f"{os.environ['LOCAL_EP_DIR']}/output/"
-          out_dest = "gdrive:output/" if remote == "gdrive:" else f"{remote.rstrip('/')}/output/"
+          render_mode = os.environ.get("RENDER_MODE", "full_en_vi_shorts").strip()
+          if render_mode == "shorts_pro_v14":
+              local_out = f"{os.environ['LOCAL_EP_DIR']}/output/shorts_pro/"
+              out_dest = "gdrive:output/shorts_pro/" if remote == "gdrive:" else f"{remote.rstrip('/')}/output/shorts_pro/"
+          else:
+              local_out = f"{os.environ['LOCAL_EP_DIR']}/output/"
+              out_dest = "gdrive:output/" if remote == "gdrive:" else f"{remote.rstrip('/')}/output/"
           extra_flags = shlex.split(os.environ.get("EP_RCLONE_FLAGS", ""))
           cmd = [
               "rclone", "copy", local_out, out_dest,
@@ -538,7 +570,7 @@ jobs:
           EOF
 
       - name: Enforce Post-Render Audit Verdict
-        if: steps.post_audit.outputs.audit_rc != '0'
+        if: github.event.inputs.render_mode != 'shorts_pro_v14' && steps.post_audit.outputs.audit_rc != '0'
         run: |
           echo "ERROR: v13.0 Post-Render Audit FAILED. Check output/AUDIT_REPORT_v11.md and output/QC_Contact_Sheet.jpg on Google Drive."
           exit 1
