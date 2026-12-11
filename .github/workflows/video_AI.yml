@@ -209,6 +209,7 @@ jobs:
           if is_fast_pack:
               filter_flags = [
                   "--include", "output/*.mp4",
+                  "--include", "assets/scenes/**",
                   "--include", "output/chapters_*.txt",
                   "--include", "output/Chapters_*.txt",
                   "--include", "episode.json",
