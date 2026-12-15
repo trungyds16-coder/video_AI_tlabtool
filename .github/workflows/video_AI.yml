@@ -253,15 +253,6 @@ jobs:
               envf.write(f"IS_FAST_PACK={'true' if is_fast_pack else 'false'}\n")
           EOF
 
-      - name: Restore cached Share_Core media assets
-        if: env.IS_FAST_PACK != 'true'
-        uses: actions/cache@v4
-        with:
-          path: work/shared_core
-          key: share-core-${{ env.SHARE_CORE_FOLDER_ID }}-${{ hashFiles('work/**/episode.json', 'work/**/manifest.json', 'work/**/remaster_config.json') }}
-          restore-keys: |
-            share-core-${{ env.SHARE_CORE_FOLDER_ID }}-
-
       - name: Stage Git-Pinned Factory Shims & Selective Share_Core Media Sync
         if: env.IS_FAST_PACK != 'true'
         run: |
